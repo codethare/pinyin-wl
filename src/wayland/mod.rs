@@ -238,7 +238,7 @@ impl WaylandConnection {
     }
     
     fn is_ascii_letter(&self, key: u32) -> bool {
-        (key >= 97 && key <= 122)
+        key >= 97 && key <= 122
     }
     
     fn key_to_char(&self, key: u32) -> char {
