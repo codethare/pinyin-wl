@@ -3,6 +3,7 @@ use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 use std::path::Path;
 use std::env;
 
+mod engine;
 mod wayland;
 
 fn main() -> Result<()> {

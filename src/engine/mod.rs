@@ -1,46 +1,74 @@
-use std::collections::HashMap;
-use std::path::Path;
+pub mod trie;
 
-pub struct DictLoader {
-    pinyin_to_hanzi: HashMap<String, Vec<String>>,
+pub use trie::{PinyinTrie, SmartSegmenter};
+
+use std::path::Path;
+use std::sync::Mutex;
+
+pub struct Dict {
+    trie: PinyinTrie,
+    segmenter: Mutex<SmartSegmenter>,
+    enabled: bool,
 }
 
-impl DictLoader {
+impl Dict {
     pub fn new() -> Self {
+        let trie = PinyinTrie::new();
+        let segmenter = SmartSegmenter::new(trie.clone());
         Self {
-            pinyin_to_hanzi: HashMap::new(),
+            trie,
+            segmenter: Mutex::new(segmenter),
+            enabled: true,
         }
     }
-    
-    pub fn load_file(&mut self, path: &Path) -> anyhow::Result<()> {
-        let content = std::fs::read_to_string(path)?;
-        
-        for line in content.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            
-            let mut parts = line.splitn(2, ' ');
-            if let (Some(pinyin), Some(hanzi)) = (parts.next(), parts.next()) {
-                let pinyin = pinyin.trim().to_lowercase();
-                let hanzi = hanzi.trim().to_string();
-                
-                self.pinyin_to_hanzi
-                    .entry(pinyin)
-                    .or_insert_with(Vec::new)
-                    .push(hanzi);
-            }
-        }
-        
-        tracing::info!("Loaded {} pinyin entries", self.pinyin_to_hanzi.len());
+
+    pub fn load(&mut self, path: &Path) -> anyhow::Result<()> {
+        self.trie.load_file(path)?;
+        *self.segmenter.lock().unwrap() = SmartSegmenter::new(self.trie.clone());
+        tracing::info!("Dictionary loaded");
         Ok(())
     }
-    
-    pub fn lookup(&self, pinyin: &str) -> Vec<&str> {
-        self.pinyin_to_hanzi
-            .get(pinyin)
-            .map(|v| v.iter().map(|s| s.as_str()).collect())
-            .unwrap_or_default()
+
+    pub fn lookup(&self, pinyin: &str) -> Vec<String> {
+        if !self.enabled {
+            return Vec::new();
+        }
+
+        let pinyin = pinyin.to_lowercase();
+
+        if let Some(matches) = self.trie.get_prefix_matches(&pinyin) {
+            if !matches.is_empty() {
+                return matches;
+            }
+        }
+
+        let segmenter = self.segmenter.lock().unwrap();
+        segmenter.lookup(&pinyin)
+    }
+
+    pub fn prefix_search(&self, prefix: &str) -> Vec<String> {
+        if !self.enabled {
+            return Vec::new();
+        }
+        self.trie.prefix_search(&prefix.to_lowercase())
+    }
+
+    pub fn segment(&self, pinyin: &str) -> Vec<String> {
+        let segmenter = self.segmenter.lock().unwrap();
+        segmenter.segment(&pinyin.to_lowercase())
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    pub fn toggle(&mut self) {
+        self.enabled = !self.enabled;
+    }
+}
+
+impl Default for Dict {
+    fn default() -> Self {
+        Self::new()
     }
 }

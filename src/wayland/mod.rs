@@ -1,5 +1,4 @@
 use anyhow::{Context, Result};
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 use wayland_client::{
@@ -10,6 +9,8 @@ use wayland_client::{
 use wayland_protocols_misc::zwp_input_method_v2::client::{
     zwp_input_method_manager_v2, zwp_input_method_v2,
 };
+
+pub use crate::engine::Dict;
 
 pub struct WaylandConnection {
     pub connection: Connection,
@@ -42,44 +43,6 @@ pub struct AppState {
     pub ime_context: Mutex<ImeContext>,
     pub input_serial: u32,
     pub dict: Mutex<Dict>,
-}
-
-pub struct Dict {
-    pinyin_to_hanzi: HashMap<String, Vec<String>>,
-    enabled: bool,
-}
-
-impl Dict {
-    pub fn new() -> Self {
-        Self {
-            pinyin_to_hanzi: HashMap::new(),
-            enabled: true,
-        }
-    }
-    
-    pub fn load(&mut self, path: &Path) -> Result<()> {
-        let content = std::fs::read_to_string(path)?;
-        for line in content.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            if let Some((py, hz)) = line.split_once(' ') {
-                let py = py.trim().to_lowercase();
-                let hz = hz.trim().to_string();
-                self.pinyin_to_hanzi.entry(py).or_insert_with(Vec::new).push(hz);
-            }
-        }
-        tracing::info!("Loaded {} entries", self.pinyin_to_hanzi.len());
-        Ok(())
-    }
-    
-    pub fn lookup(&self, py: &str) -> Vec<String> {
-        self.pinyin_to_hanzi
-            .get(py)
-            .map(|v| v.clone())
-            .unwrap_or_default()
-    }
 }
 
 impl Default for AppState {
@@ -171,12 +134,11 @@ impl WaylandConnection {
     }
     
     pub fn is_enabled(&self) -> bool {
-        self.state.dict.lock().unwrap().enabled
+        self.state.dict.lock().unwrap().is_enabled()
     }
     
     pub fn toggle_mode(&self) {
-        let mut dict = self.state.dict.lock().unwrap();
-        dict.enabled = !dict.enabled;
+        self.state.dict.lock().unwrap().toggle();
     }
     
     pub fn handle_key(&self, key: u32) {
@@ -185,7 +147,7 @@ impl WaylandConnection {
         }
         
         let dict = self.state.dict.lock().unwrap();
-        if !dict.enabled {
+        if !dict.is_enabled() {
             drop(dict);
             return;
         }
@@ -196,7 +158,14 @@ impl WaylandConnection {
             let c = self.key_to_char(key);
             ctx.buffer.push(c);
             let py = ctx.buffer.clone();
-            ctx.candidates = dict.lookup(&py);
+            
+            let matches = dict.prefix_search(&py);
+            if !matches.is_empty() {
+                ctx.candidates = matches;
+            } else {
+                ctx.candidates = dict.lookup(&py);
+            }
+            
             tracing::debug!("Buffer: '{}', Candidates: {:?}", py, ctx.candidates);
             drop(ctx);
             drop(dict);
