@@ -1,0 +1,16 @@
+zhong 中国
+guo 国家
+ren 人们
+nihao 你好
+shijie 世界
+chaoji 超级
+diannao 电脑
+wenzi 字
+nanjing 南京
+beijing 北京
+shanghai 上海
+hangzhou 杭州
+guangzhou 广州
+shenzhen 深圳
+chengdu 成都
+xian 西安
